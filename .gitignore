@@ -15,6 +15,7 @@ ig_viewer.html
 *.json
 !package.json
 !package-lock.json
+!vercel.json
 
 # OS / Editor files
 .DS_Store

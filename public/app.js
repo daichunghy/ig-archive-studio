@@ -108,6 +108,10 @@ const dom = {
 };
 
 const state = {
+  runtimeMode: null, // 'node' | 'browser'
+  browserStorageMode: null, // 'opfs' | 'memory'
+  activeBrowserJobId: null,
+
   threads: [],
   activeKey: null,
   summary: null,
@@ -406,7 +410,7 @@ function formatMessageTextHtml(text) {
 }
 
 // =========================================================
-// API LAYER
+// API LAYER & DUAL RUNTIME (NODE REST vs VERCEL BROWSER WASM)
 // =========================================================
 async function apiJson(url, opts = {}) {
   const res = await fetch(url, opts);
@@ -415,7 +419,177 @@ async function apiJson(url, opts = {}) {
   return data;
 }
 
-function buildFilterQueryParams(extra = {}) {
+const PHASE_LABELS = {
+  starting: 'Đang khởi tạo Worker...',
+  reading: 'Đang đọc streaming JSON...',
+  indexing: 'Đang sắp xếp dòng thời gian...',
+  fts: 'Đang dựng chỉ mục tìm kiếm FTS5...',
+  done: 'Hoàn tất!',
+};
+
+let browserWorker = null;
+let rpcSeq = 0;
+const pendingRpcs = new Map();
+let backendDetectPromise = null;
+
+function updateRuntimeBadge() {
+  const brandSub = document.querySelector('.brand-sub');
+  if (brandSub) {
+    if (state.runtimeMode === 'browser') {
+      brandSub.textContent = state.browserStorageMode === 'opfs'
+        ? 'Vercel · SQLite OPFS'
+        : 'Trình duyệt · RAM tạm';
+    } else if (state.runtimeMode === 'node') {
+      brandSub.textContent = 'Node + SQLite FTS5';
+    }
+  }
+  if (state.runtimeMode === 'browser' && !state.activeKey && !state.activeBrowserJobId && dom.emptyDesc) {
+    dom.emptyDesc.textContent = state.browserStorageMode === 'opfs'
+      ? 'Kéo thả hoặc chọn file ig_messages_*.json / message_1.json. Xử lý 100% cục bộ trên trình duyệt bằng SQLite WASM + OPFS (lưu offline, không upload lên server).'
+      : 'Kéo thả hoặc chọn file ig_messages_*.json / message_1.json. Xử lý 100% cục bộ trực tiếp trên RAM trình duyệt bằng SQLite WASM — không upload lên server.';
+  }
+}
+
+function ensureBrowserWorker() {
+  if (browserWorker) return browserWorker;
+  browserWorker = new Worker('/browser-worker.js', { type: 'module' });
+  browserWorker.onmessage = (ev) => {
+    const msg = ev.data || {};
+    if (msg.type === 'jobProgress') {
+      if (msg.jobId && msg.jobId === state.activeBrowserJobId && (msg.status === 'running' || msg.status === 'queued')) {
+        updateIngestProgressUI(msg, msg.filename || 'Archive');
+      }
+      return;
+    }
+    if (msg.rpcId != null) {
+      const pending = pendingRpcs.get(msg.rpcId);
+      if (!pending) return;
+      if (msg.ok) pending.resolve(msg.result);
+      else pending.reject(new Error(msg.error || 'Worker error'));
+    }
+  };
+  browserWorker.onerror = (err) => {
+    const error = new Error(err?.message || 'Không thể chạy SQLite Web Worker');
+    for (const pending of pendingRpcs.values()) pending.reject(error);
+    pendingRpcs.clear();
+  };
+  return browserWorker;
+}
+
+function workerRpc(method, payload = {}, { signal } = {}) {
+  if (signal?.aborted) {
+    return Promise.reject(new DOMException('Aborted', 'AbortError'));
+  }
+  const w = ensureBrowserWorker();
+  const rpcId = ++rpcSeq;
+  return new Promise((resolve, reject) => {
+    let onAbort = null;
+    const cleanup = () => {
+      pendingRpcs.delete(rpcId);
+      if (signal && onAbort) signal.removeEventListener('abort', onAbort);
+    };
+    if (signal) {
+      onAbort = () => {
+        cleanup();
+        reject(new DOMException('Aborted', 'AbortError'));
+      };
+      signal.addEventListener('abort', onAbort, { once: true });
+    }
+    pendingRpcs.set(rpcId, {
+      resolve: (val) => { cleanup(); resolve(val); },
+      reject: (err) => { cleanup(); reject(err); },
+    });
+    w.postMessage({ rpcId, method, payload });
+  });
+}
+
+async function detectBackendOnce() {
+  if (state.runtimeMode) return null;
+  if (!backendDetectPromise) {
+    backendDetectPromise = (async () => {
+      try {
+        const res = await fetch('/api/threads', { cache: 'no-store' });
+        const ct = (res.headers.get('content-type') || '').toLowerCase();
+        if (res.ok && ct.includes('application/json')) {
+          const data = await res.json();
+          if (data && Array.isArray(data.threads)) {
+            state.runtimeMode = 'node';
+            updateRuntimeBadge();
+            return data;
+          }
+        }
+      } catch {
+        // Static hosting (Vercel / CDN) -> fallback to Browser WASM Worker
+      }
+      state.runtimeMode = 'browser';
+      const initRes = await workerRpc('init');
+      state.browserStorageMode = initRes?.storageMode || 'memory';
+      updateRuntimeBadge();
+      return await workerRpc('listThreads');
+    })().catch((err) => {
+      backendDetectPromise = null;
+      throw err;
+    });
+  }
+  return backendDetectPromise;
+}
+
+const backend = {
+  async listThreads() {
+    if (!state.runtimeMode) {
+      const initial = await detectBackendOnce();
+      if (initial) return initial;
+    }
+    return state.runtimeMode === 'browser'
+      ? await workerRpc('listThreads')
+      : await apiJson('/api/threads');
+  },
+  async openThread(key) {
+    if (!state.runtimeMode) await detectBackendOnce();
+    return state.runtimeMode === 'browser'
+      ? await workerRpc('openThread', { key })
+      : await apiJson(`/api/threads/${encodeURIComponent(key)}/open`, { method: 'POST' });
+  },
+  async deleteThread(key) {
+    if (state.runtimeMode !== 'browser') throw new Error('Delete only supported in browser mode');
+    return await workerRpc('deleteThread', { key });
+  },
+  async messages(key, params = {}, opts = {}) {
+    if (state.runtimeMode === 'browser') {
+      return await workerRpc('messages', { key, params: buildFilterParamsObj(params) }, opts);
+    }
+    const qs = buildFilterQueryParams(params);
+    return await apiJson(`/api/threads/${encodeURIComponent(key)}/messages?${qs}`, opts);
+  },
+  async search(key, params = {}, opts = {}) {
+    if (state.runtimeMode === 'browser') {
+      return await workerRpc('search', { key, params: buildFilterParamsObj(params) }, opts);
+    }
+    const qs = buildFilterQueryParams(params);
+    return await apiJson(`/api/threads/${encodeURIComponent(key)}/search?${qs}`, opts);
+  },
+  async locate(key, params = {}) {
+    if (state.runtimeMode === 'browser') {
+      return await workerRpc('locate', { key, params });
+    }
+    const qs = new URLSearchParams(params).toString();
+    return await apiJson(`/api/threads/${encodeURIComponent(key)}/locate?${qs}`);
+  },
+  async media(key, { kind, offset, limit }) {
+    if (state.runtimeMode === 'browser') {
+      return await workerRpc('media', { key, params: { kind, offset, limit } });
+    }
+    return await apiJson(`/api/threads/${encodeURIComponent(key)}/media?kind=${encodeURIComponent(kind)}&offset=${offset}&limit=${limit}`);
+  },
+  async stats(key) {
+    if (state.runtimeMode === 'browser') {
+      return await workerRpc('stats', { key });
+    }
+    return await apiJson(`/api/threads/${encodeURIComponent(key)}/stats`);
+  },
+};
+
+function buildFilterSearchParams(extra = {}) {
   const p = new URLSearchParams();
   const f = state.filters;
   if (f.q.trim()) p.set('q', f.q.trim());
@@ -430,7 +604,15 @@ function buildFilterQueryParams(extra = {}) {
   for (const [k, v] of Object.entries(extra)) {
     if (v !== undefined && v !== null) p.set(k, String(v));
   }
-  return p.toString();
+  return p;
+}
+
+function buildFilterQueryParams(extra = {}) {
+  return buildFilterSearchParams(extra).toString();
+}
+
+function buildFilterParamsObj(extra = {}) {
+  return Object.fromEntries(buildFilterSearchParams(extra).entries());
 }
 
 // =========================================================
@@ -484,21 +666,37 @@ function closeInspectorDrawer() {
 // =========================================================
 async function loadThreads(autoSelect = false) {
   try {
-    const data = await apiJson('/api/threads');
+    const data = await backend.listThreads();
     state.threads = data.threads || [];
+    if (data.storageMode) {
+      state.browserStorageMode = data.storageMode;
+      updateRuntimeBadge();
+    }
     renderArchiveList();
     if (autoSelect && state.threads.length > 0 && !state.activeKey) {
       await openThread(state.threads[0].key);
     }
   } catch (err) {
     console.error('loadThreads failed:', err);
+    if (state.runtimeMode === 'browser') {
+      showProgressOverlay(
+        'Không thể khởi tạo SQLite WASM',
+        err.message || 'Trình duyệt hiện tại không hỗ trợ Web Worker hoặc WebAssembly.',
+        0,
+        'Lỗi khởi tạo',
+        true
+      );
+    }
   }
 }
 
 function renderArchiveList() {
   dom.archiveCount.textContent = String(state.threads.length);
   if (!state.threads.length) {
-    dom.archiveList.innerHTML = `<div style="padding:12px;font-size:12.5px;color:var(--muted);">Chưa tìm thấy file JSON nào trong thư mục dự án. Kéo thả hoặc bấm nút trên để nạp.</div>`;
+    const emptyMsg = state.runtimeMode === 'browser'
+      ? 'Chưa có dữ liệu trong trình duyệt. Kéo thả hoặc bấm nút trên để mở file JSON trực tiếp trên máy (không upload lên server).'
+      : 'Chưa tìm thấy file JSON nào trong thư mục dự án. Kéo thả hoặc bấm nút trên để nạp.';
+    dom.archiveList.innerHTML = `<div style="padding:12px;font-size:12.5px;color:var(--muted);">${emptyMsg}</div>`;
     return;
   }
 
@@ -511,15 +709,21 @@ function renderArchiveList() {
     const subTxt = isReady && t.minYmd
       ? `${t.minYmd} → ${t.maxYmd}`
       : t.name;
+    const delBtn = t.localBrowser
+      ? `<button class="archive-del" type="button" data-delete-key="${escapeHtml(t.key)}" title="Xoá khỏi bộ nhớ trình duyệt" aria-label="Xoá khỏi bộ nhớ trình duyệt">×</button>`
+      : '';
 
     return `
-      <button class="archive-item ${active}" data-thread-key="${escapeHtml(t.key)}">
-        <div class="archive-item-top">
-          <span class="archive-title">${escapeHtml(t.title || t.name)}</span>
-          <span class="archive-badge ${isReady ? 'ready' : ''}">${escapeHtml(badgeTxt)}</span>
-        </div>
-        <div class="archive-meta">${escapeHtml(subTxt)}</div>
-      </button>
+      <div class="archive-row">
+        <button class="archive-item ${active}" type="button" data-thread-key="${escapeHtml(t.key)}">
+          <div class="archive-item-top">
+            <span class="archive-title">${escapeHtml(t.title || t.name)}</span>
+            <span class="archive-badge ${isReady ? 'ready' : ''}">${escapeHtml(badgeTxt)}</span>
+          </div>
+          <div class="archive-meta">${escapeHtml(subTxt)}</div>
+        </button>
+        ${delBtn}
+      </div>
     `;
   }).join('');
 }
@@ -541,32 +745,33 @@ function showProgressOverlay(title, desc, percent, metaText, showActions = false
   dom.emptyActions.classList.toggle('hidden', !showActions);
 }
 
+function updateIngestProgressUI(job, filename) {
+  const label = PHASE_LABELS[job.phase] || 'Đang xử lý...';
+  const desc = state.runtimeMode === 'browser'
+    ? (state.browserStorageMode === 'opfs'
+      ? 'Đang lập chỉ mục 100% cục bộ trong trình duyệt (SQLite WASM + OPFS), dữ liệu không rời khỏi máy bạn.'
+      : 'Đang lập chỉ mục trực tiếp trên RAM trình duyệt (SQLite WASM).')
+    : 'Đang chuyển JSON sang SQLite FTS5 để cuộn và tìm kiếm tức thì trên hàng trăm nghìn tin nhắn.';
+  showProgressOverlay(
+    `Đang lập chỉ mục ${filename}`,
+    desc,
+    job.percent,
+    `${label} (${formatNum(job.count || 0)} tin · ${job.percent || 0}%)`,
+    false
+  );
+}
+
 function subscribeJobEvents(jobId, key, filename) {
   closeActiveJobSource();
   const es = new EventSource(`/api/jobs/${jobId}/events`);
   state.activeJobSource = es;
-
-  const phaseLabels = {
-    starting: 'Đang khởi tạo Worker...',
-    reading: 'Đang đọc streaming JSON...',
-    indexing: 'Đang sắp xếp dòng thời gian...',
-    fts: 'Đang dựng chỉ mục tìm kiếm FTS5...',
-    done: 'Hoàn tất!',
-  };
 
   es.onmessage = async (ev) => {
     let job;
     try { job = JSON.parse(ev.data); } catch { return; }
 
     if (job.status === 'running' || job.status === 'queued') {
-      const label = phaseLabels[job.phase] || 'Đang xử lý...';
-      showProgressOverlay(
-        `Đang lập chỉ mục ${filename}`,
-        'Đang chuyển JSON sang SQLite FTS5 để cuộn và tìm kiếm tức thì trên hàng trăm nghìn tin nhắn.',
-        job.percent,
-        `${label} (${formatNum(job.count)} tin · ${job.percent}%)`,
-        false
-      );
+      updateIngestProgressUI(job, filename);
     } else if (job.status === 'done') {
       closeActiveJobSource();
       showProgressOverlay('Hoàn tất!', 'Đang mở cuộc trò chuyện...', 100, `${formatNum(job.totalMessages)} tin nhắn`, false);
@@ -589,8 +794,54 @@ function subscribeJobEvents(jobId, key, filename) {
   };
 }
 
-function uploadJsonFile(file) {
+async function ingestJsonFileInBrowser(file) {
+  closeActiveJobSource();
+  const jobId = `bw_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  state.activeBrowserJobId = jobId;
+  showProgressOverlay(
+    `Đang mở ${file.name}`,
+    `Dung lượng ${formatBytes(file.size)} — đang đọc streaming và lập chỉ mục SQLite WASM trực tiếp trên trình duyệt...`,
+    3,
+    'Đang khởi tạo SQLite Worker...',
+    false
+  );
+
+  try {
+    const res = await workerRpc('ingestFile', { file, jobId });
+    state.activeBrowserJobId = null;
+    state.activeKey = res.key;
+    showProgressOverlay('Hoàn tất!', 'Đang mở cuộc trò chuyện...', 100, `${formatNum(res.summary?.totalMessages || 0)} tin nhắn`, false);
+    await loadThreads(false);
+    applyThreadSummary(res.summary);
+    resetFiltersState(false);
+    renderFilterUI();
+    await loadLatestMessages();
+  } catch (err) {
+    state.activeBrowserJobId = null;
+    showProgressOverlay(
+      'Lỗi xử lý file JSON',
+      err.message || 'Định dạng JSON không hợp lệ.',
+      0,
+      'Thất bại',
+      true
+    );
+  }
+}
+
+async function uploadJsonFile(file) {
   if (!file) return;
+  try {
+    if (!state.runtimeMode) await detectBackendOnce();
+  } catch (err) {
+    showProgressOverlay('Lỗi khởi tạo', err.message || 'Không thể khởi tạo engine.', 0, 'Thất bại', true);
+    return;
+  }
+
+  if (state.runtimeMode === 'browser') {
+    await ingestJsonFileInBrowser(file);
+    return;
+  }
+
   showProgressOverlay(
     `Đang tải lên ${file.name}`,
     `Dung lượng ${formatBytes(file.size)} — đang stream thẳng xuống ổ đĩa Node.js...`,
@@ -627,6 +878,40 @@ function uploadJsonFile(file) {
   xhr.send(file);
 }
 
+async function deleteBrowserThread(key) {
+  if (state.runtimeMode !== 'browser' || !key) return;
+  if (!window.confirm('Xoá bản lưu tạm của cuộc trò chuyện này khỏi trình duyệt?')) return;
+  try {
+    const data = await backend.deleteThread(key);
+    state.threads = data.threads || [];
+    if (state.activeKey === key) {
+      state.activeKey = null;
+      state.summary = null;
+      state.messages = [];
+      dom.msgContainer.innerHTML = '';
+      dom.timelineList.innerHTML = '';
+      dom.headerTitle.textContent = 'Chưa chọn cuộc trò chuyện';
+      dom.headerSub.textContent = 'Chọn file JSON hoặc kéo thả vào để bắt đầu';
+      dom.headerAvatar.innerHTML = '<div class="avatar-fallback">IG</div>';
+      dom.scrubber.classList.add('hidden');
+      renderArchiveList();
+      if (state.threads.length > 0) {
+        await openThread(state.threads[0].key);
+      } else {
+        dom.emptyOverlay.classList.remove('hidden');
+        dom.progressWrap.classList.add('hidden');
+        dom.emptyActions.classList.remove('hidden');
+        dom.emptyTitle.textContent = 'Chào mừng tới IG Archive Studio';
+        updateRuntimeBadge();
+      }
+    } else {
+      renderArchiveList();
+    }
+  } catch (err) {
+    console.error('deleteBrowserThread failed:', err);
+  }
+}
+
 async function openThread(key) {
   if (!key) return;
   closeActiveJobSource();
@@ -639,9 +924,7 @@ async function openThread(key) {
   }
 
   try {
-    const res = await fetch(`/api/threads/${key}/open`, { method: 'POST' });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Không thể mở hội thoại');
+    const data = await backend.openThread(key);
 
     if (data.status === 'indexing') {
       const item = state.threads.find((t) => t.key === key);
@@ -745,8 +1028,7 @@ async function fetchWindow(params = {}) {
   const reqId = ++state.windowReqId;
   state.loadingWindow = true;
   try {
-    const qs = buildFilterQueryParams({ limit: PAGE_SIZE, ...params });
-    return await apiJson(`/api/threads/${state.activeKey}/messages?${qs}`, {
+    return await backend.messages(state.activeKey, { limit: PAGE_SIZE, ...params }, {
       signal: state.windowController.signal,
     });
   } catch (err) {
@@ -847,7 +1129,7 @@ async function jumpToMid(mid) {
     return;
   }
   try {
-    const loc = await apiJson(`/api/threads/${state.activeKey}/locate?mid=${encodeURIComponent(mid)}`);
+    const loc = await backend.locate(state.activeKey, { mid });
     await jumpToSeq(loc.seq_idx, loc.mid);
   } catch (err) {
     console.warn('locate mid failed:', err.message);
@@ -857,7 +1139,7 @@ async function jumpToMid(mid) {
 async function jumpToDate(ymd) {
   if (!state.activeKey || !ymd) return;
   try {
-    const loc = await apiJson(`/api/threads/${state.activeKey}/locate?ymd=${encodeURIComponent(ymd)}`);
+    const loc = await backend.locate(state.activeKey, { ymd });
     await jumpToSeq(loc.seq_idx, loc.mid);
   } catch (err) {
     console.warn('locate ymd failed:', err.message);
@@ -1337,8 +1619,7 @@ async function runSearchAndRefresh({ jumpToLatestMatch = true } = {}) {
   state.searchController = new AbortController();
 
   try {
-    const qs = buildFilterQueryParams({ limit: 10000 });
-    const res = await apiJson(`/api/threads/${state.activeKey}/search?${qs}`, {
+    const res = await backend.search(state.activeKey, { limit: 10000 }, {
       signal: state.searchController.signal,
     });
     state.searchMatches = res.matches || [];
@@ -1576,7 +1857,11 @@ async function loadGallery(reset = false) {
   }
   state.galleryLoading = true;
   try {
-    const data = await apiJson(`/api/threads/${state.activeKey}/media?kind=${encodeURIComponent(state.mediaTab)}&offset=${state.galleryOffset}&limit=60`);
+    const data = await backend.media(state.activeKey, {
+      kind: state.mediaTab,
+      offset: state.galleryOffset,
+      limit: 60,
+    });
     state.galleryTotal = data.total || 0;
     const incoming = data.items || [];
     state.galleryItems = [...state.galleryItems, ...incoming];
@@ -1623,7 +1908,7 @@ async function openStatsDrawer() {
   dom.drawerBody.innerHTML = `<div style="padding:20px;text-align:center;color:var(--muted);">Đang tải thống kê...</div>`;
 
   try {
-    const st = await apiJson(`/api/threads/${state.activeKey}/stats`);
+    const st = await backend.stats(state.activeKey);
     const t = st.totals || {};
     const maxSender = Math.max(1, ...(st.senders || []).map((s) => Number(s.msg_count || 0)));
 
@@ -1809,6 +2094,12 @@ function bindEvents() {
 
   // Sidebar archive & timeline selection
   dom.archiveList.addEventListener('click', (e) => {
+    const delBtn = e.target.closest('[data-delete-key]');
+    if (delBtn) {
+      e.stopPropagation();
+      deleteBrowserThread(delBtn.getAttribute('data-delete-key'));
+      return;
+    }
     const btn = e.target.closest('[data-thread-key]');
     if (btn) openThread(btn.getAttribute('data-thread-key'));
   });

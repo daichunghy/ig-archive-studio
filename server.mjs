@@ -7,6 +7,11 @@ import crypto from 'node:crypto';
 import { Worker } from 'node:worker_threads';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
+import {
+  SCHEMA_VERSION,
+  parseQueryConditions as parseQueryConditionsCore,
+  hydrateMessageRow as hydrateRow,
+} from './public/shared-core.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = __dirname;
@@ -14,7 +19,6 @@ const PUBLIC_DIR = path.join(ROOT_DIR, 'public');
 const ARCHIVES_DIR = path.join(ROOT_DIR, 'archives');
 const CACHE_DIR = path.join(ROOT_DIR, '.cache');
 const PORT = Number(process.env.PORT || 3456);
-const SCHEMA_VERSION = '3';
 
 fs.mkdirSync(ARCHIVES_DIR, { recursive: true });
 fs.mkdirSync(CACHE_DIR, { recursive: true });
@@ -36,6 +40,7 @@ const MIME_TYPES = {
   '.js': 'application/javascript; charset=utf-8',
   '.mjs': 'application/javascript; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
+  '.wasm': 'application/wasm',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.ico': 'image/x-icon',
@@ -47,14 +52,6 @@ const dbCache = new Map();       // key -> { db, mtimeMs, size }
 const fileRegistry = new Map();  // key -> item
 const activeJobs = new Map();    // jobId -> { id, key, filename, status, phase, percent, count, error, listeners: Set }
 const keyToJob = new Map();      // key -> jobId
-
-function stripAccents(str) {
-  return String(str ?? '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/đ/g, 'd')
-    .replace(/Đ/g, 'D');
-}
 
 function fileKeyFor(filePath) {
   const rel = path.relative(ROOT_DIR, filePath).replace(/\\/g, '/');
@@ -272,83 +269,7 @@ function sendJson(req, res, statusCode, data) {
 }
 
 function parseQueryConditions(urlObj) {
-  const p = urlObj.searchParams;
-  const q = (p.get('q') || '').trim();
-  const mode = p.get('mode') === 'norm' ? 'norm' : 'exact';
-  const caseSensitive = p.get('caseSensitive') === '1';
-  const type = p.get('type') || 'all';
-  const sender = p.get('sender') || '';
-  const from = p.get('from') || '';
-  const to = p.get('to') || '';
-  const hideReactions = p.get('hideReactions') !== '0';
-
-  const clauses = [];
-  const params = [];
-
-  if (hideReactions) clauses.push('m.is_reaction_log = 0');
-  if (type === 'image') clauses.push('m.has_image = 1');
-  else if (type === 'video_gif') clauses.push('m.has_video_gif = 1');
-  else if (type === 'link') clauses.push('m.has_link = 1');
-  else if (type === 'reply') clauses.push('m.has_reply = 1');
-
-  if (sender) { clauses.push('m.sender_id = ?'); params.push(sender); }
-  if (from) { clauses.push('m.ymd >= ?'); params.push(from); }
-  if (to) { clauses.push('m.ymd <= ?'); params.push(to); }
-
-  let joinFts = '';
-  let regexFilter = null;
-
-  if (q) {
-    const rxMatch = q.match(/^\/(.+)\/([gimsuy]*)$/);
-    if (rxMatch) {
-      const rawFlags = (caseSensitive ? rxMatch[2] : rxMatch[2] + 'i').replace(/[gy]/g, '');
-      const flags = [...new Set(rawFlags)].join('');
-      regexFilter = new RegExp(rxMatch[1], flags);
-    } else {
-      const unwrapped = (q.startsWith('"') && q.endsWith('"') && q.length >= 2) ? q.slice(1, -1) : q;
-      const needle = mode === 'norm'
-        ? stripAccents(unwrapped).toLowerCase()
-        : (caseSensitive ? unwrapped : unwrapped.toLowerCase());
-      const ftsNeedle = stripAccents(unwrapped).toLowerCase();
-      const col = mode === 'norm' ? 'm.search_norm' : (caseSensitive ? 'm.search_raw' : 'm.search_lower');
-
-      if ([...ftsNeedle].length >= 3 && !caseSensitive && needle.length > 0) {
-        joinFts = `JOIN fts_norm f ON f.rowid = m.seq_idx`;
-        clauses.push(`f.fts_norm MATCH ?`);
-        params.push('"' + ftsNeedle.replace(/"/g, '""') + '"');
-        clauses.push(`instr(${col}, ?) > 0`);
-        params.push(needle);
-      } else if (needle.length > 0) {
-        clauses.push(`instr(${col}, ?) > 0`);
-        params.push(needle);
-      }
-    }
-  }
-
-  const whereSql = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
-  return { whereSql, joinFts, params, regexFilter, q, mode, caseSensitive, hideReactions };
-}
-
-function hydrateRow(row) {
-  let parsed = {};
-  try { parsed = JSON.parse(row.data_json); } catch { /* ignore */ }
-  return {
-    id: row.mid,
-    message_id: row.mid,
-    sender_fbid: row.sender_id,
-    timestamp_ms: row.ts,
-    seq_idx: row.seq_idx,
-    mid: row.mid,
-    ts: row.ts,
-    ymd: row.ymd,
-    sender_id: row.sender_id,
-    has_image: row.has_image,
-    has_video_gif: row.has_video_gif,
-    has_link: row.has_link,
-    has_reply: row.has_reply,
-    is_reaction_log: row.is_reaction_log,
-    ...parsed,
-  };
+  return parseQueryConditionsCore(urlObj.searchParams);
 }
 
 function handleApi(req, res, urlObj) {

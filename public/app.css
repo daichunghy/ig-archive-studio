@@ -254,7 +254,16 @@ button {
   gap: 4px;
 }
 
+.archive-row {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  width: 100%;
+}
+
 .archive-item {
+  flex: 1 1 auto;
+  min-width: 0;
   width: 100%;
   text-align: left;
   padding: 10px 12px;
@@ -264,6 +273,27 @@ button {
   flex-direction: column;
   gap: 4px;
   transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.archive-del {
+  flex: 0 0 auto;
+  width: 28px;
+  border-radius: var(--radius-md);
+  border: 1px solid transparent;
+  color: var(--muted);
+  font-size: 16px;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0.65;
+  transition: background 0.14s ease, color 0.14s ease, opacity 0.14s ease;
+}
+
+.archive-del:hover {
+  background: rgba(239, 68, 68, 0.14);
+  color: #ef4444;
+  opacity: 1;
 }
 
 .archive-item:hover {
