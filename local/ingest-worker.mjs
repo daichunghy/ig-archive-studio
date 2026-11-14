@@ -16,7 +16,7 @@ import {
   INIT_SCHEMA_SQL,
   FINALIZE_TABLES_SQL,
   CREATE_FTS_SQL,
-} from './public/shared-core.js';
+} from '../public/shared-core.js';
 
 function emit(msg) {
   if (parentPort) parentPort.postMessage(msg);

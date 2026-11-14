@@ -1,0 +1,9 @@
+# Exclude local Node.js server & private data from Vercel static deployments
+local/
+archives/
+.cache/
+ig_viewer.html
+*.har
+*.json
+!package.json
+!vercel.json

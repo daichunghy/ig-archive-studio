@@ -11,10 +11,10 @@ import {
   SCHEMA_VERSION,
   parseQueryConditions as parseQueryConditionsCore,
   hydrateMessageRow as hydrateRow,
-} from './public/shared-core.js';
+} from '../public/shared-core.js';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const ROOT_DIR = __dirname;
+const LOCAL_DIR = path.dirname(fileURLToPath(import.meta.url));
+const ROOT_DIR = path.resolve(LOCAL_DIR, '..');
 const PUBLIC_DIR = path.join(ROOT_DIR, 'public');
 const ARCHIVES_DIR = path.join(ROOT_DIR, 'archives');
 const CACHE_DIR = path.join(ROOT_DIR, '.cache');
@@ -46,7 +46,7 @@ const MIME_TYPES = {
   '.ico': 'image/x-icon',
 };
 
-const SKIP_JSON_NAMES = new Set(['package.json', 'package-lock.json', 'tsconfig.json']);
+const SKIP_JSON_NAMES = new Set(['package.json', 'package-lock.json', 'tsconfig.json', 'vercel.json']);
 
 const dbCache = new Map();       // key -> { db, mtimeMs, size }
 const fileRegistry = new Map();  // key -> item
@@ -202,7 +202,7 @@ function startIngestJob(item) {
   activeJobs.set(jobId, job);
   keyToJob.set(item.key, jobId);
 
-  const worker = new Worker(path.join(ROOT_DIR, 'ingest-worker.mjs'), {
+  const worker = new Worker(path.join(LOCAL_DIR, 'ingest-worker.mjs'), {
     workerData: { filePath: item.fullPath, dbPath: item.dbPath },
     execArgv: ['--no-warnings'],
   });
