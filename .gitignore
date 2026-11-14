@@ -1,0 +1,23 @@
+# Dependencies & runtime artifacts
+node_modules/
+.cache/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.tmp
+*.part
+*.log
+
+# Private Instagram captures, archives & legacy prototype
+archives/
+ig_viewer.html
+*.har
+*.json
+!package.json
+!package-lock.json
+
+# OS / Editor files
+.DS_Store
+Thumbs.db
+.env
+.env.*

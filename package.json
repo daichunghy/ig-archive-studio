@@ -1,0 +1,11 @@
+{
+  "name": "ig-archive-studio",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "description": "High-performance local Instagram Direct archive viewer backed by Node.js + SQLite FTS5",
+  "scripts": {
+    "start": "node --no-warnings server.mjs"
+  }
+}
+

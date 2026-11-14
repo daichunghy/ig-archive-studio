@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover" />
+  <meta name="referrer" content="no-referrer" />
+  <title>IG Archive Studio</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/app.css" />
+</head>
+<body>
+  <div class="shell" id="shell">
+    <!-- Left Sidebar (Desktop static, Mobile drawer) -->
+    <aside class="sidebar" id="sidebar" aria-label="Danh sách lưu trữ">
+      <div class="sidebar-head">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true"></span>
+          <div>
+            <div class="brand-name">Archive Studio</div>
+            <div class="brand-sub">Node + SQLite FTS5</div>
+          </div>
+        </div>
+        <button class="icon-btn mobile-only" id="btnCloseSidebar" aria-label="Đóng danh sách">✕</button>
+      </div>
+
+      <div class="sidebar-upload">
+        <label class="upload-btn" id="uploadTrigger">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+          <span>Nạp file JSON mới</span>
+          <input type="file" id="fileUploadInput" accept=".json,application/json" hidden />
+        </label>
+      </div>
+
+      <div class="sidebar-section-label">Cuộc trò chuyện (<span id="archiveCount">0</span>)</div>
+      <div class="archive-list" id="archiveList"></div>
+
+      <div class="sidebar-section-label hidden" id="timelineLabel">Mốc thời gian</div>
+      <div class="timeline-list" id="timelineList"></div>
+    </aside>
+    <div class="backdrop hidden" id="sidebarBackdrop"></div>
+
+    <!-- Main Stage -->
+    <div class="stage">
+      <!-- Top Bar -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="icon-btn" id="btnMenu" aria-label="Mở danh sách cuộc trò chuyện" title="Cuộc trò chuyện">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+          </button>
+          <div class="thread-avatar-ring" id="headerAvatar">
+            <div class="avatar-fallback">IG</div>
+          </div>
+          <div class="thread-headings">
+            <h1 class="thread-title" id="headerTitle">IG Archive Studio</h1>
+            <div class="thread-sub" id="headerSub">Chọn cuộc trò chuyện để bắt đầu</div>
+          </div>
+        </div>
+
+        <div class="topbar-actions">
+          <button class="icon-btn desktop-only" id="btnToggleFilterDesktop" title="Bộ lọc nâng cao">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
+            <span class="dot hidden" id="filterDotDesktop"></span>
+          </button>
+          <button class="icon-btn" id="btnMedia" title="Thư viện Media" aria-label="Thư viện Media">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+          </button>
+          <button class="icon-btn" id="btnStats" title="Thống kê" aria-label="Thống kê">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+          </button>
+          <button class="icon-btn" id="btnTheme" title="Đổi giao diện Sáng / Tối" aria-label="Đổi giao diện">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <!-- Desktop Command & Search Ribbon -->
+      <section class="desktop-toolbar desktop-only" id="desktopToolbar">
+        <div class="search-field">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <input id="desktopSearchInput" type="search" placeholder="Tìm tin nhắn (tức thì trên hàng trăm nghìn tin, hỗ trợ bỏ dấu, &quot;cụm từ&quot;, /regex/)..." autocomplete="off" />
+          <kbd class="kbd">Ctrl+K</kbd>
+          <button class="clear-btn hidden" id="desktopClearSearch" aria-label="Xóa tìm kiếm">✕</button>
+        </div>
+
+        <div class="match-nav hidden" id="desktopMatchNav">
+          <span class="match-count" id="desktopMatchCount">0 / 0</span>
+          <button class="mini-btn" id="desktopPrevMatch" title="Kết quả cũ hơn (Shift+Enter)">↑</button>
+          <button class="mini-btn" id="desktopNextMatch" title="Kết quả mới hơn (Enter)">↓</button>
+        </div>
+
+        <div class="desktop-filter-tray hidden" id="desktopFilterTray">
+          <div class="filter-group" id="filterChipsDesktop"></div>
+        </div>
+      </section>
+
+      <!-- Chat Viewport + Scrubber -->
+      <main class="chat-stage">
+        <div class="chat-scroll" id="chatScroll">
+          <div class="sentinel" id="topSentinel"></div>
+          <div class="msg-container" id="msgContainer"></div>
+          <div class="sentinel" id="bottomSentinel"></div>
+        </div>
+
+        <!-- Timeline Scrubber Rail -->
+        <div class="scrubber hidden" id="scrubber" aria-label="Thanh trượt thời gian">
+          <div class="scrubber-track" id="scrubberTrack">
+            <div class="scrubber-thumb" id="scrubberThumb"></div>
+          </div>
+          <div class="scrubber-tooltip hidden" id="scrubberTooltip"></div>
+        </div>
+
+        <!-- Floating Jump Bottom / Top -->
+        <div class="jump-fabs" id="jumpFabs">
+          <button class="fab-pill" id="btnJumpTop" title="Lên đầu (tin cũ nhất)" aria-label="Lên đầu">↑</button>
+          <button class="fab-pill" id="btnJumpBottom" title="Xuống cuối (tin mới nhất)" aria-label="Xuống cuối">↓</button>
+        </div>
+
+        <!-- Empty / Ingestion State Overlay -->
+        <div class="empty-overlay" id="emptyOverlay">
+          <div class="empty-card" id="dropCard">
+            <div class="empty-badge">Node.js + SQLite FTS5</div>
+            <h2 id="emptyTitle">Kéo thả hoặc chọn file JSON</h2>
+            <p id="emptyDesc">Hỗ trợ xử lý streaming cho file hàng trăm nghìn tin nhắn (500MB–1GB+) mà không tràn RAM trình duyệt.</p>
+            <div class="progress-wrap hidden" id="progressWrap">
+              <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
+              <div class="progress-meta" id="progressMeta">Đang khởi tạo...</div>
+            </div>
+            <div class="empty-actions" id="emptyActions">
+              <label class="primary-btn">
+                Chọn file JSON
+                <input type="file" id="emptyFileInput" accept=".json,application/json" hidden />
+              </label>
+            </div>
+          </div>
+        </div>
+      </main>
+
+      <!-- Mobile Bottom Match Nav + Thumb Dock -->
+      <div class="mobile-bottom-wrap mobile-only">
+        <div class="mobile-match-bar hidden" id="mobileMatchBar">
+          <span class="match-count" id="mobileMatchCount">0 / 0</span>
+          <div class="mobile-match-btns">
+            <button class="mini-btn" id="mobilePrevMatch" aria-label="Kết quả trước">↑</button>
+            <button class="mini-btn" id="mobileNextMatch" aria-label="Kết quả tiếp">↓</button>
+            <button class="mini-btn" id="mobileCloseMatch" aria-label="Đóng tìm kiếm">✕</button>
+          </div>
+        </div>
+
+        <footer class="mobile-dock">
+          <div class="mobile-search-pill">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input id="mobileSearchInput" type="search" placeholder="Tìm tin nhắn..." autocomplete="off" />
+            <button class="clear-btn hidden" id="mobileClearSearch" aria-label="Xóa">✕</button>
+          </div>
+          <button class="dock-btn" id="btnMobileFilter" aria-label="Bộ lọc">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
+            <span class="dot hidden" id="filterDotMobile"></span>
+          </button>
+        </footer>
+      </div>
+    </div>
+  </div>
+
+  <!-- Filter Bottom Sheet (Mobile & Quick Filter Modal) -->
+  <div class="sheet-backdrop hidden" id="filterSheetBackdrop"></div>
+  <section class="bottom-sheet hidden" id="filterSheet" aria-label="Bộ lọc tìm kiếm">
+    <div class="sheet-handle"></div>
+    <div class="sheet-head">
+      <h3>Bộ lọc & Nhảy mốc</h3>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <button class="text-btn" id="btnResetFilters">Đặt lại</button>
+        <button class="icon-btn" id="btnCloseFilterSheet" aria-label="Đóng">✕</button>
+      </div>
+    </div>
+    <div class="sheet-body" id="filterSheetBody"></div>
+  </section>
+
+  <!-- Right Inspector Drawer (Media Gallery / Stats) -->
+  <div class="backdrop hidden" id="drawerBackdrop"></div>
+  <aside class="inspector-drawer" id="inspectorDrawer" aria-label="Thư viện & Thống kê">
+    <div class="drawer-head">
+      <h3 id="drawerTitle">Thư viện Media</h3>
+      <button class="icon-btn" id="btnCloseDrawer" aria-label="Đóng">✕</button>
+    </div>
+    <div class="drawer-tabs hidden" id="drawerTabs">
+      <button class="pill active" data-mtab="all">Tất cả</button>
+      <button class="pill" data-mtab="image">Ảnh</button>
+      <button class="pill" data-mtab="video_gif">Video / GIF</button>
+      <button class="pill" data-mtab="xma">Share</button>
+    </div>
+    <div class="drawer-body" id="drawerBody"></div>
+  </aside>
+
+  <!-- Fullscreen Lightbox -->
+  <div class="lightbox hidden" id="lightbox">
+    <div class="lb-top">
+      <div class="lb-caption" id="lbCaption"></div>
+      <div class="lb-actions">
+        <button class="pill-btn" id="lbJumpChat">💬 Tới tin nhắn</button>
+        <a class="pill-btn" id="lbOpenOrig" target="_blank" rel="noopener noreferrer">↗ CDN gốc</a>
+        <button class="icon-btn" id="lbClose" aria-label="Đóng">✕</button>
+      </div>
+    </div>
+    <div class="lb-stage" id="lbStage">
+      <button class="lb-nav lb-prev" id="lbPrev" aria-label="Trước">‹</button>
+      <div class="lb-media-wrap" id="lbContent"></div>
+      <button class="lb-nav lb-next" id="lbNext" aria-label="Tiếp">›</button>
+    </div>
+  </div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
+
