@@ -452,7 +452,7 @@ function updateRuntimeBadge() {
 
 function ensureBrowserWorker() {
   if (browserWorker) return browserWorker;
-  browserWorker = new Worker('/browser-worker.js', { type: 'module' });
+  browserWorker = new Worker(new URL('./browser-worker.js', import.meta.url), { type: 'module' });
   browserWorker.onmessage = (ev) => {
     const msg = ev.data || {};
     if (msg.type === 'jobProgress') {
