@@ -2120,6 +2120,12 @@ function bindEvents() {
     searchDebounceTimer = setTimeout(() => runSearchAndRefresh({ jumpToLatestMatch: true }), 180);
   };
   const onSearchKeyDown = (e) => {
+    if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (!e.shiftKey && state.searchMatches.length && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+      e.preventDefault();
+      stepSearchMatch(e.key === 'ArrowUp' ? -1 : 1);
+      return;
+    }
     if (e.key === 'Enter') {
       e.preventDefault();
       if (state.searchMatches.length) {
@@ -2258,6 +2264,7 @@ function bindEvents() {
 
   // Global keyboard shortcuts
   window.addEventListener('keydown', (e) => {
+    if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
     if (!dom.lightbox.classList.contains('hidden')) {
       if (e.key === 'Escape') closeLightbox();
       else if (e.key === 'ArrowLeft') stepLightbox(-1);
@@ -2269,6 +2276,14 @@ function bindEvents() {
       const target = isMobileViewport() ? dom.mobileSearchInput : dom.desktopSearchInput;
       target.focus();
       target.select();
+    } else if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey
+      && dom.filterSheet.classList.contains('hidden') && !dom.inspectorDrawer.classList.contains('open')) {
+      const target = e.target;
+      // Slash starts regex queries too. Do not claim it from any editable control.
+      if (target instanceof HTMLElement && (target.isContentEditable || target.closest('input, textarea, select, [role="textbox"]'))) return;
+      const search = isMobileViewport() ? dom.mobileSearchInput : dom.desktopSearchInput;
+      search.focus();
+      if (document.activeElement === search) e.preventDefault();
     } else if (e.key === 'Escape') {
       closeFilterSheet();
       closeInspectorDrawer();

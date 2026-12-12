@@ -37,6 +37,10 @@ IG Archive Studio requires no build step and automatically detects its runtime e
 - **Media CDN Preview & Lightbox** — Previews images, videos, GIFs, stickers, audio, and XMA shares (`no-referrer`), paginated media gallery, mobile swipe lightbox, jump-to-message, and thread analytics.
 - **Mobile-First Minimalist UI** — Dark (*Obsidian Studio*) and Light (*Warm Paper*) themes, mobile Bottom Thumb Dock, Filter Bottom Sheet, and per-archive OPFS cache deletion.
 
+### Search shortcuts
+
+Press `/` or `Ctrl/Cmd+K` to focus search when you are not typing in another field. In search, use `Enter` or `↓` for the next match and `Shift+Enter` or `↑` for the previous match. Press `Esc` to close the lightbox or a filter panel.
+
 ## Local Usage (Node.js)
 
 Requires **Node.js >= 22.13** (`npm install` is not required):
