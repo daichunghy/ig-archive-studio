@@ -4,6 +4,17 @@ Dual-runtime Instagram Direct archive viewer and search studio backed by browser
 
 **Live:** [leducisme.cv/ins-json/](https://leducisme.cv/ins-json/) · **Stack:** JavaScript, SQLite WASM, OPFS, FTS5, Node.js (`node:sqlite`) · **Author:** [Lê Đức](https://leducisme.cv)
 
+
+<p align="center">
+  <a href="https://leducisme.cv/ins-json/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="./docs/preview-dark.png" />
+      <source media="(prefers-color-scheme: light)" srcset="./docs/preview-light.png" />
+      <img alt="IG Archive Studio — Browser SQLite WASM &amp; OPFS interface" src="./docs/preview-dark.png" width="100%" />
+    </picture>
+  </a>
+</p>
+
 ---
 
 ## Architecture — Dual Runtime
