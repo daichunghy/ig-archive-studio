@@ -1,0 +1,37 @@
+name: Bug Report
+description: Report reproducible unexpected behavior or a regression.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: Concise description of what went wrong.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to Reproduce
+      description: Minimal steps needed to reproduce the issue.
+      placeholder: |
+        1. Open ...
+        2. Click ...
+        3. Observe ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs Actual Behavior
+      description: What you expected to happen versus what actually occurred.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Browser & OS Environment
+      placeholder: "e.g., Chrome 131 on Windows 11 / Safari on iOS 18"
+    validations:
+      required: false
