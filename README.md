@@ -1,47 +1,46 @@
 # IG Archive Studio
 
-Trình xem & phân tích lịch sử tin nhắn Instagram Direct hỗ trợ **2 chế độ chạy tự động (Dual-Runtime)** không cần bước build:
+Dual-runtime Instagram Direct archive viewer and search studio backed by browser `SQLite WASM` + `OPFS` FTS5 trigram or zero-dependency local Node.js `node:sqlite`.
 
-1. **Vercel Static + Trình duyệt 100% Client-Side (`SQLite WASM` + `OPFS` + `FTS5 trigram`)**:
-   - Deploy thẳng lên **Vercel** như static site (`vercel.json` với `outputDirectory: "public"`).
-   - File JSON hàng trăm MB – 1GB+ được đọc bằng `ReadableStream` trong Web Worker và lập chỉ mục **ngay trong trình duyệt của bạn** bằng `@sqlite.org/sqlite-wasm` (`opfs-sahpool`, tự fallback sang RAM tạm nếu trình duyệt không bật OPFS).
-   - **Không bao giờ upload file JSON lên server**, nên hoàn toàn tránh được giới hạn body `4.5 MB` của Vercel Serverless Functions và bảo vệ tuyệt đối quyền riêng tư.
-2. **Local Node.js Server (`node:sqlite` + `FTS5 trigram`, zero dependencies)**:
-   - Chạy `npm start` trên máy tính với Node.js `>= 22.13` (khuyến nghị `22.19+`) để đọc trực tiếp các file JSON từ ổ đĩa / `archives/`, hoặc truy cập từ điện thoại qua mạng LAN Wi-Fi.
+**Live:** [leducisme.cv/ins-json/](https://leducisme.cv/ins-json/) · **Stack:** JavaScript, SQLite WASM, OPFS, FTS5, Node.js (`node:sqlite`) · **Author:** [Lê Đức](https://leducisme.cv)
 
-Ứng dụng tự dò môi trường khi mở trang: nếu có `/api/threads` thì dùng engine Node.js; nếu chạy trên Vercel Static thì tự chuyển sang engine SQLite WASM trong trình duyệt.
+---
 
-## Tính năng chính
+## Architecture — Dual Runtime
 
-- **Xử lý Streaming JSON + Worker**: Đọc file JSON theo từng chunk nhỏ trong Worker (`worker_threads` trên Node / Web Worker trên trình duyệt), tránh tràn RAM khi nạp file hàng trăm nghìn tin nhắn.
-- **Tự động nhận diện định dạng**: Hỗ trợ cả JSON thu thập từ Instagram Web GraphQL lẫn JSON xuất từ Meta Accounts Center (tự động sửa lỗi mã hóa tiếng Việt mojibake của Meta).
-- **Tìm kiếm tiếng Việt siêu nhanh (`FTS5 trigram` + Hybrid)**:
-  - Hỗ trợ tìm **Bỏ dấu (Fuzzy)** (`kim chien` → `kím chiện`), **Chính xác dấu**, phân biệt `Aa`, **`/regex/`**, chuỗi ngắn `< 3` ký tự và emoji đơn.
-  - Tự động tô sáng (`<mark>`) chuẩn xác ngay cả khi tìm không dấu trên văn bản có dấu.
-- **Cuộn cửa sổ 2 chiều (Bidirectional Windowing)**: Chỉ giữ tối đa `360` node DOM đang hiển thị và tự neo vị trí cuộn, kèm thanh **Timeline Scrubber** kéo nhảy tức thì tới bất kỳ mốc nào trong hội thoại.
-- **Media CDN Preview & Lightbox**: Xem trước ảnh, video, GIF, sticker, audio và XMA share (`no-referrer`), lưới Thư viện Media phân trang, Lightbox vuốt ngang trên mobile + nút **Tới tin nhắn**, và trang Thống kê chi tiết.
-- **Giao diện tối giản Mobile-First**: Hỗ trợ theme Dark (*Obsidian Studio*) & Light (*Warm Paper*), thanh tìm kiếm **Bottom Thumb Dock** & **Filter Bottom Sheet** trên mobile, có nút xoá từng bản lưu cache OPFS trong chế độ trình duyệt.
+IG Archive Studio requires no build step and automatically detects its runtime environment on load:
 
-## Deploy lên Vercel
+1. **Browser-Only Static Mode (Vercel / Client-Side)**
+   - Deployed as a static site (`vercel.json` with `outputDirectory: "public"`).
+   - Large JSON exports (hundreds of MB to 1 GB+) are streamed via `ReadableStream` inside a Web Worker and indexed locally using `@sqlite.org/sqlite-wasm` (`opfs-sahpool`, with automatic in-memory fallback if OPFS is unavailable).
+   - JSON archives never leave the browser, bypassing serverless payload limits and preserving privacy.
+2. **Local Node.js Server (`node:sqlite` + FTS5 trigram, zero dependencies)**
+   - Run `npm start` with Node.js `>= 22.13` (recommended `22.19+`) to index archives directly from disk (`archives/`) and browse from desktop or mobile over LAN Wi-Fi.
 
-1. Kết nối repository GitHub này với project mới trên **Vercel** (hoặc chạy `vercel --prod`).
-2. Vercel tự đọc [vercel.json](vercel.json) (`outputDirectory: "public"`, kèm header `Content-Type: application/wasm` cho `/vendor/sqlite/sqlite3.wasm`). Không cần cấu hình Build Command hay biến môi trường.
-3. Mở trang web đã deploy, kéo thả hoặc chọn file `ig_messages_*.json` / `message_1.json` để xử lý 100% cục bộ trên trình duyệt.
+## Key Features
 
-## Chạy Local bằng Node.js
+- **Streaming Worker Ingestion** — Chunked JSON parsing in background workers (`worker_threads` on Node, Web Worker in browser) to avoid memory spikes on massive exports.
+- **Format Auto-Detection & Mojibake Repair** — Handles both Instagram Web GraphQL JSON and Meta Accounts Center exports, automatically repairing Meta's UTF-8/Latin-1 Vietnamese mojibake.
+- **High-Speed Vietnamese Search (`FTS5` trigram + Hybrid)** — Supports accent-insensitive fuzzy matching, exact diacritic matching, case-sensitive `Aa`, `/regex/`, short `< 3`-char strings, and single emojis with accurate `<mark>` highlighting.
+- **Bidirectional Windowing & Timeline Scrubber** — Keeps at most `360` rendered DOM message nodes with scroll anchoring and instant timeline scrubbing.
+- **Media CDN Preview & Lightbox** — Previews images, videos, GIFs, stickers, audio, and XMA shares (`no-referrer`), paginated media gallery, mobile swipe lightbox, jump-to-message, and thread analytics.
+- **Mobile-First Minimalist UI** — Dark (*Obsidian Studio*) and Light (*Warm Paper*) themes, mobile Bottom Thumb Dock, Filter Bottom Sheet, and per-archive OPFS cache deletion.
 
-- Yêu cầu **Node.js `>= 22.13`** (khuyến nghị `22.19+` — không cần `npm install`).
-1. Khởi chạy server tại thư mục dự án:
-   ```bash
-   npm start
-   ```
-2. Mở trình duyệt:
-   - **Máy tính**: `http://localhost:3456`
-   - **Điện thoại (cùng Wi-Fi)**: mở địa chỉ LAN hiển thị trên terminal (ví dụ `http://192.168.1.x:3456`).
-3. Đặt file `.json` tin nhắn vào thư mục gốc dự án hoặc `archives/`, hoặc kéo thả trực tiếp ngay trên giao diện web.
+## Local Usage (Node.js)
 
-## Bảo mật & Quyền riêng tư
+Requires **Node.js >= 22.13** (`npm install` is not required):
 
-- Ở chế độ **Vercel / Trình duyệt**, file JSON không bao giờ rời khỏi máy của bạn; toàn bộ chỉ mục SQLite nằm cục bộ trong OPFS (hoặc RAM tạm của tab) của trình duyệt.
-- Ở chế độ **Node Local**, toàn bộ dữ liệu và cache SQLite (`.cache/`) nằm hoàn toàn trên máy bạn.
-- File `.gitignore` mặc định chặn toàn bộ `*.har`, `*.json` (trừ `package.json`, `package-lock.json`, `vercel.json`), `archives/` và `.cache/` để tránh lộ dữ liệu trò chuyện cá nhân hoặc cookie phiên đăng nhập lên GitHub.
+```bash
+npm start
+```
+
+Open `http://localhost:3456` on desktop (or the printed LAN IP from mobile on the same Wi-Fi), then drop `.json` exports in the UI or place them in `archives/`.
+
+## Deploy on Vercel
+
+Connect this repository to Vercel (or run `vercel --prod`). Vercel reads `vercel.json` automatically (`outputDirectory: "public"` with `application/wasm` headers for `/vendor/sqlite/sqlite3.wasm`).
+
+## Privacy & Git Hygiene
+
+- Browser mode keeps all SQLite indexes locally inside OPFS or tab memory.
+- `.gitignore` excludes `*.har`, `*.json` (except `package.json`, `package-lock.json`, `vercel.json`), `archives/`, and `.cache/` so personal conversations or session cookies are never committed.
