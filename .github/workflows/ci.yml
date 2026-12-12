@@ -1,0 +1,24 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Syntax-check Node server and worker scripts
+        run: |
+          node --check local/server.mjs
+          node --check local/ingest-worker.mjs
+          for f in public/*.js; do node --check "$f"; done
+      - name: Validate JSON manifests
+        run: |
+          node --input-type=module -e "import fs from 'node:fs'; JSON.parse(fs.readFileSync('package.json','utf8')); JSON.parse(fs.readFileSync('vercel.json','utf8'));"
