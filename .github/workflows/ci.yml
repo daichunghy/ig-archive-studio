@@ -19,6 +19,8 @@ jobs:
           node --check local/server.mjs
           node --check local/ingest-worker.mjs
           for f in public/*.js; do node --check "$f"; done
+      - name: Run unit tests
+        run: npm test
       - name: Validate JSON manifests
         run: |
           node --input-type=module -e "import fs from 'node:fs'; JSON.parse(fs.readFileSync('package.json','utf8')); JSON.parse(fs.readFileSync('vercel.json','utf8'));"
