@@ -3,6 +3,7 @@ import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import {
   CREATE_FTS_SQL,
+  extractSearchableText,
   fixMetaMojibake,
   normalizeMetaExportMessage,
   parseQueryConditions,
@@ -61,7 +62,7 @@ test('preserves text escaping and link destinations around marks', () => {
     '<mark>Đặng</mark> <a href="https://example.test/Đặng" target="_blank" rel="noopener noreferrer">https://example.test/<mark>Đặng</mark></a>');
 });
 
-test('real SQLite FTS5 hits render the original Vietnamese spelling', () => {
+test('repaired Meta messages render the original spelling through FTS5 and short searches', () => {
   const db = new DatabaseSync(':memory:');
   try {
     db.exec(`CREATE TABLE messages (
@@ -69,14 +70,19 @@ test('real SQLite FTS5 hits render the original Vietnamese spelling', () => {
     )`);
     const add = db.prepare('INSERT INTO messages VALUES (?, ?, ?)');
     const words = ['Đặng đi rồi', '🙂 Ca\u0300 phe\u0302 sáng', 'Trà nóng'];
-    for (const [i, word] of words.entries()) add.run(i + 1, stripAccents(word).toLowerCase(), word);
+    for (const [i, word] of words.entries()) {
+      const message = normalizeMetaExportMessage({ content: reencode(word), sender_name: 'Tester', timestamp_ms: 1700000000000 }, i);
+      add.run(i + 1, stripAccents(extractSearchableText(message)).toLowerCase(), message.text_body);
+    }
     db.exec(CREATE_FTS_SQL);
-    for (const [q, expectedHtml] of [
-      ['dang', '<mark>Đặng</mark> đi rồi'],
-      ['"ca phe"', '🙂 <mark>Ca\u0300 phe\u0302</mark> sáng'],
+    for (const [q, expectedHtml, usesFts] of [
+      ['dang', '<mark>Đặng</mark> đi rồi', true],
+      ['"ca phe"', '🙂 <mark>Ca\u0300 phe\u0302</mark> sáng', true],
+      ['đi', 'Đặng <mark>đi</mark> rồi', false],
     ]) {
       const { whereSql, joinFts, params } = parseQueryConditions({ ...filter(q), hideReactions: false });
-      assert.match(joinFts, /JOIN fts_norm/);
+      if (usesFts) assert.match(joinFts, /JOIN fts_norm/);
+      else assert.equal(joinFts, '');
       const rows = db.prepare(`SELECT display_text FROM messages m ${joinFts} ${whereSql}`).all(...params);
       assert.equal(rows.length, 1);
       assert.equal(formatMessageTextHtml(rows[0].display_text, filter(q)), expectedHtml);
