@@ -39,7 +39,9 @@ IG Archive Studio requires no build step and automatically detects its runtime e
 
 ### Search shortcuts
 
-Press `/` or `Ctrl/Cmd+K` to focus search when you are not typing in another field. In search, use `Enter` or `↓` for the next match and `Shift+Enter` or `↑` for the previous match. Press `Esc` to close the lightbox or a filter panel.
+Press `/` to focus search when you’re outside an editable control and neither the filter sheet nor the inspector drawer is open. `Ctrl+K` or `Cmd+K` focuses search and selects its text, even from another field. Neither shortcut takes over while the lightbox is open.
+
+In search, use `Enter` or `↓` for the next match and `Shift+Enter` or `↑` for the previous match. `Esc` closes the lightbox first; otherwise it closes the filter sheet and inspector drawer.
 
 ## Local Usage (Node.js)
 
