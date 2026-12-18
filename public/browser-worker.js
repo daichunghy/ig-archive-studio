@@ -8,7 +8,7 @@ import {
   fixMetaMojibake,
   safeUrl,
   toYMD,
-  normalizeMetaExportMessage,
+  normalizeImportedMessage,
   extractMediaFromMessage,
   extractSearchableText,
   compactMessageForStorage,
@@ -292,9 +292,7 @@ async function ingestFile({ file, jobId }) {
         if (k === 'participants' && !rootMeta.thread_info) isMetaExport = true;
       },
       (rawMsg) => {
-        const m = (isMetaExport || (rawMsg.sender_name && !rawMsg.sender && !rawMsg.content))
-          ? normalizeMetaExportMessage(rawMsg, count)
-          : rawMsg;
+        const m = normalizeImportedMessage(rawMsg, count, isMetaExport);
 
         const mid = String(m.message_id || m.id || `row_${count}`);
         const ts = Number(m.timestamp_ms || 0);

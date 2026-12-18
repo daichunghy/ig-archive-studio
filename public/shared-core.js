@@ -106,6 +106,13 @@ export function normalizeMetaExportMessage(m, idx) {
   return out;
 }
 
+// Meta may put participants after messages, or omit the enclosing object entirely.
+export function normalizeImportedMessage(raw, index, isMetaExport) {
+  const hasMetaShape = typeof raw.sender_name === 'string' && !raw.sender
+    && (!raw.content || typeof raw.content === 'string');
+  return isMetaExport || hasMetaShape ? normalizeMetaExportMessage(raw, index) : raw;
+}
+
 export function extractMediaFromMessage(m) {
   const c = m.content || {};
   const tn = c.__typename || '';
