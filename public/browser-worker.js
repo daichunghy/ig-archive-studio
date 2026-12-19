@@ -366,6 +366,7 @@ async function ingestFile({ file, jobId }) {
     }
     const tail = decoder.decode();
     if (tail) scanner.pushChunk(tail);
+    scanner.finish();
 
     insStaging.finalize();
     insMedia.finalize();

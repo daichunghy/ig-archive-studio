@@ -129,21 +129,29 @@ export async function runIngest({ filePath, dbPath }) {
     }
   );
 
-  const stream = fs.createReadStream(filePath, { encoding: 'utf8', highWaterMark: 512 * 1024 });
-  for await (const chunk of stream) {
-    bytesRead += Buffer.byteLength(chunk, 'utf8');
-    scanner.pushChunk(chunk);
-    if (bytesRead - lastReportBytes >= 2 * 1024 * 1024) {
-      lastReportBytes = bytesRead;
-      emit({
-        type: 'progress',
-        phase: 'reading',
-        bytesRead,
-        totalBytes,
-        count,
-        percent: Math.min(70, Math.round((bytesRead / totalBytes) * 70)),
-      });
+  try {
+    const stream = fs.createReadStream(filePath, { encoding: 'utf8', highWaterMark: 512 * 1024 });
+    for await (const chunk of stream) {
+      bytesRead += Buffer.byteLength(chunk, 'utf8');
+      scanner.pushChunk(chunk);
+      if (bytesRead - lastReportBytes >= 2 * 1024 * 1024) {
+        lastReportBytes = bytesRead;
+        emit({
+          type: 'progress',
+          phase: 'reading',
+          bytesRead,
+          totalBytes,
+          count,
+          percent: Math.min(70, Math.round((bytesRead / totalBytes) * 70)),
+        });
+      }
     }
+    scanner.finish();
+  } catch (err) {
+    // Never publish a partial rebuild or leave its temporary database behind.
+    try { db.close(); } catch { /* keep the original import error */ }
+    try { fs.rmSync(tmpDbPath, { force: true }); } catch { /* keep the original import error */ }
+    throw err;
   }
 
   db.exec('COMMIT');

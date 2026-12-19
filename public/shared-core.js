@@ -413,6 +413,13 @@ export function createStreamingJsonScanner(onMeta, onMessage) {
       }
       scanIdx = len - keepFrom;
     },
+    finish() {
+      // Complete messages may already have been emitted before an interrupted
+      // stream reaches EOF. Only the consumer can signal that no bytes remain.
+      if (!started || depth !== 0 || inString || inMessagesArray || expectVal || valStart !== -1) {
+        throw new SyntaxError('Tệp JSON trống hoặc chưa hoàn chỉnh.');
+      }
+    },
   };
 }
 
