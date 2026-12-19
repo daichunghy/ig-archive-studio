@@ -8,6 +8,7 @@ import {
   fixMetaMojibake,
   safeUrl,
   toYMD,
+  isMetaExportMessage,
   normalizeMetaExportMessage,
   extractMediaFromMessage,
   extractSearchableText,
@@ -69,7 +70,7 @@ export async function runIngest({ filePath, dbPath }) {
       if (k === 'participants' && !rootMeta.thread_info) isMetaExport = true;
     },
     (rawMsg) => {
-      const m = (isMetaExport || (rawMsg.sender_name && !rawMsg.sender && !rawMsg.content))
+      const m = (isMetaExport || isMetaExportMessage(rawMsg))
         ? normalizeMetaExportMessage(rawMsg, count)
         : rawMsg;
 

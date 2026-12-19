@@ -43,6 +43,13 @@ export function toYMD(ms) {
   return `${y}-${m}-${day}`;
 }
 
+// Metadata can appear after the message array (or be absent from a bare
+// array). Meta uses a string content field; GraphQL keeps structured content.
+export function isMetaExportMessage(message) {
+  return typeof message.sender_name === 'string' && !message.sender &&
+    (message.content == null || typeof message.content === 'string');
+}
+
 export function normalizeMetaExportMessage(m, idx) {
   const contentText = fixMetaMojibake(m.content || '');
   const senderName = fixMetaMojibake(m.sender_name || 'User');
